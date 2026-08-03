@@ -169,6 +169,85 @@ export interface CreateSshKeyPayload {
   public_key: string
 }
 
+/** App Platform — GitHub Next.js (veya node-js) web service */
+export interface CreateAppPlatformPayload {
+  name: string
+  region: string
+  githubRepo: string
+  githubBranch?: string
+  deployOnPush?: boolean
+  instanceSizeSlug?: string
+  instanceCount?: number
+  httpPort?: number
+  buildCommand?: string
+  runCommand?: string
+  sourceDir?: string
+  customDomain?: string
+}
+
+export const APP_PLATFORM_REGIONS = [
+  { slug: 'nyc', label: 'New York' },
+  { slug: 'ams', label: 'Amsterdam' },
+  { slug: 'sfo', label: 'San Francisco' },
+  { slug: 'sgp', label: 'Singapore' },
+  { slug: 'lon', label: 'London' },
+  { slug: 'fra', label: 'Frankfurt' },
+  { slug: 'tor', label: 'Toronto' },
+  { slug: 'blr', label: 'Bangalore' },
+  { slug: 'syd', label: 'Sydney' },
+] as const
+
+export const APP_PLATFORM_INSTANCE_SIZES = [
+  { slug: 'apps-s-1vcpu-0.5gb', label: 'Basic XXS (0.5 GB)' },
+  { slug: 'apps-s-1vcpu-1gb', label: 'Basic XS (1 GB)' },
+  { slug: 'apps-s-1vcpu-2gb', label: 'Basic S (2 GB)' },
+  { slug: 'apps-s-2vcpu-4gb', label: 'Basic M (4 GB)' },
+] as const
+
+export function buildNextJsAppSpec(
+  payload: CreateAppPlatformPayload,
+): Record<string, unknown> {
+  const repo = payload.githubRepo.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '')
+  const name = payload.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+  const service: Record<string, unknown> = {
+    name: 'web',
+    environment_slug: 'node-js',
+    github: {
+      repo,
+      branch: (payload.githubBranch || 'main').trim() || 'main',
+      deploy_on_push: payload.deployOnPush !== false,
+    },
+    instance_count: payload.instanceCount || 1,
+    instance_size_slug:
+      payload.instanceSizeSlug || 'apps-s-1vcpu-0.5gb',
+    http_port: payload.httpPort || 8080,
+    build_command: payload.buildCommand || 'npm run build',
+    run_command: payload.runCommand || 'npm start',
+    routes: [{ path: '/' }],
+  }
+  if (payload.sourceDir?.trim()) {
+    service.source_dir = payload.sourceDir.trim()
+  }
+
+  const spec: Record<string, unknown> = {
+    name: name || 'nextjs-app',
+    region: payload.region || 'fra',
+    services: [service],
+  }
+
+  const domain = payload.customDomain?.trim().toLowerCase()
+  if (domain) {
+    spec.domains = [{ domain, type: 'PRIMARY' }]
+  }
+
+  return spec
+}
+
 /** Per-droplet SSH + MySQL credentials (stored locally only). */
 export interface ServerCredentials {
   dropletId: number

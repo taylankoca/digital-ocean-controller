@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 const links = [
   { to: '/', label: 'Özet', end: true },
   { to: '/droplets', label: 'Dropletler' },
+  { to: '/apps', label: 'App Platform' },
   { to: '/create', label: 'Oluştur' },
   { to: '/snapshots', label: 'Snapshotlar' },
   { to: '/ssh-keys', label: 'SSH Keys' },

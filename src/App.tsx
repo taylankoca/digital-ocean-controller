@@ -7,6 +7,9 @@ import { DashboardPage } from './pages/DashboardPage'
 import { DropletsPage } from './pages/DropletsPage'
 import { DropletDetailPage } from './pages/DropletDetailPage'
 import { CreateDropletPage } from './pages/CreateDropletPage'
+import { AppsPage } from './pages/AppsPage'
+import { CreateAppPage } from './pages/CreateAppPage'
+import { AppDetailPage } from './pages/AppDetailPage'
 import { SnapshotsPage } from './pages/SnapshotsPage'
 import { SshKeysPage } from './pages/SshKeysPage'
 import { DomainsPage } from './pages/DomainsPage'
@@ -36,6 +39,9 @@ function AppRoutes() {
         <Route path="/droplets" element={<DropletsPage />} />
         <Route path="/droplets/:id" element={<DropletDetailPage />} />
         <Route path="/droplets/:id/server" element={<ServerManagePage />} />
+        <Route path="/apps" element={<AppsPage />} />
+        <Route path="/apps/new" element={<CreateAppPage />} />
+        <Route path="/apps/:id" element={<AppDetailPage />} />
         <Route path="/create" element={<CreateDropletPage />} />
         <Route path="/snapshots" element={<SnapshotsPage />} />
         <Route path="/ssh-keys" element={<SshKeysPage />} />

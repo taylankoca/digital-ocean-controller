@@ -24,11 +24,13 @@ import {
 import * as ssh from './ssh-client'
 import * as sites from './sites'
 import * as october from './october'
+import * as bootstrap from './bootstrap'
 import type {
   CreateDnsRecordPayload,
   CreateDomainPayload,
   CreateDropletPayload,
   CreateSshKeyPayload,
+  CreateAppPlatformPayload,
   DropletPreset,
   AppSettings,
   MysqlCreateUserPayload,
@@ -36,6 +38,8 @@ import type {
   CreateSitePayload,
   OctoberInstallPayload,
 } from '../shared/types'
+import { buildNextJsAppSpec } from '../shared/types'
+import type { DoAppSpec } from './do-client'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -180,6 +184,44 @@ function registerIpc() {
       extra: Record<string, unknown> = {},
     ) =>
       wrap(async () => (await clientOrThrow().dropletAction(id, type, extra)).action),
+  )
+
+  // App Platform
+  ipcMain.handle('apps:list', async () =>
+    wrap(async () => (await clientOrThrow().listApps()).apps),
+  )
+  ipcMain.handle('apps:get', async (_e, id: string) =>
+    wrap(async () => (await clientOrThrow().getApp(id)).app),
+  )
+  ipcMain.handle(
+    'apps:create',
+    async (_e, payload: CreateAppPlatformPayload) =>
+      wrap(async () => {
+        const spec = buildNextJsAppSpec(payload) as DoAppSpec
+        return (await clientOrThrow().createApp(spec)).app
+      }),
+  )
+  ipcMain.handle(
+    'apps:update',
+    async (_e, id: string, spec: Record<string, unknown>) =>
+      wrap(
+        async () =>
+          (await clientOrThrow().updateApp(id, spec as DoAppSpec)).app,
+      ),
+  )
+  ipcMain.handle('apps:delete', async (_e, id: string) =>
+    wrap(async () => {
+      await clientOrThrow().deleteApp(id)
+      return true
+    }),
+  )
+  ipcMain.handle('apps:deployments', async (_e, id: string) =>
+    wrap(async () => (await clientOrThrow().listDeployments(id)).deployments),
+  )
+  ipcMain.handle('apps:redeploy', async (_e, id: string) =>
+    wrap(
+      async () => (await clientOrThrow().createDeployment(id, true)).deployment,
+    ),
   )
 
   // Snapshots
@@ -497,6 +539,33 @@ function registerIpc() {
         )
         return remote
       }),
+  )
+
+  // Temel kurulum (LEMP + GitHub key + sample)
+  ipcMain.handle('server:bootstrap:status', async (_e, dropletId: number) =>
+    wrap(async () => bootstrap.fullBootstrapStatus(requireCreds(dropletId))),
+  )
+  ipcMain.handle('server:bootstrap:detect', async (_e, dropletId: number) =>
+    wrap(async () => bootstrap.detectStack(requireCreds(dropletId))),
+  )
+  ipcMain.handle('server:bootstrap:installStack', async (_e, dropletId: number) =>
+    wrap(async () => bootstrap.installStack(requireCreds(dropletId))),
+  )
+  ipcMain.handle('server:bootstrap:ensureKey', async (_e, dropletId: number) =>
+    wrap(async () => bootstrap.ensureGithubKey(requireCreds(dropletId))),
+  )
+  ipcMain.handle('server:bootstrap:testGithub', async (_e, dropletId: number) =>
+    wrap(async () => bootstrap.testGithubAccess(requireCreds(dropletId))),
+  )
+  ipcMain.handle('server:bootstrap:cloneSample', async (_e, dropletId: number) =>
+    wrap(async () => bootstrap.cloneSample(requireCreds(dropletId))),
+  )
+  ipcMain.handle(
+    'server:bootstrap:mysqlRoot',
+    async (_e, dropletId: number, password?: string) =>
+      wrap(async () =>
+        bootstrap.ensureMysqlRootPassword(requireCreds(dropletId), password),
+      ),
   )
 }
 

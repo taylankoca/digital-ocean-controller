@@ -186,6 +186,51 @@ export class DigitalOceanClient {
       { method: 'DELETE' },
     )
   }
+
+  // App Platform
+  listApps() {
+    return this.request<{ apps: DoApp[] }>('/apps?per_page=200')
+  }
+
+  getApp(id: string) {
+    return this.request<{ app: DoApp }>(`/apps/${encodeURIComponent(id)}`)
+  }
+
+  createApp(spec: DoAppSpec) {
+    return this.request<{ app: DoApp }>('/apps', {
+      method: 'POST',
+      body: JSON.stringify({ spec }),
+    })
+  }
+
+  updateApp(id: string, spec: DoAppSpec) {
+    return this.request<{ app: DoApp }>(`/apps/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ spec }),
+    })
+  }
+
+  deleteApp(id: string) {
+    return this.request<void>(`/apps/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+  }
+
+  listDeployments(appId: string) {
+    return this.request<{ deployments: DoAppDeployment[] }>(
+      `/apps/${encodeURIComponent(appId)}/deployments?per_page=20`,
+    )
+  }
+
+  createDeployment(appId: string, forceRebuild = true) {
+    return this.request<{ deployment: DoAppDeployment }>(
+      `/apps/${encodeURIComponent(appId)}/deployments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ force_rebuild: forceRebuild }),
+      },
+    )
+  }
 }
 
 export interface Region {
@@ -300,4 +345,73 @@ export interface DnsRecord {
   weight: number | null
   flags: number | null
   tag: string | null
+}
+
+export interface DoAppGithubSource {
+  repo: string
+  branch?: string
+  deploy_on_push?: boolean
+}
+
+export interface DoAppService {
+  name: string
+  environment_slug?: string
+  github?: DoAppGithubSource
+  instance_count?: number
+  instance_size_slug?: string
+  http_port?: number
+  build_command?: string
+  run_command?: string
+  source_dir?: string
+  routes?: { path: string }[]
+  envs?: { key: string; value: string; scope?: string; type?: string }[]
+}
+
+export interface DoAppDomain {
+  domain: string
+  type?: string
+  zone?: string
+  wildcard?: boolean
+}
+
+export interface DoAppSpec {
+  name: string
+  region?: string
+  services?: DoAppService[]
+  static_sites?: DoAppService[]
+  workers?: DoAppService[]
+  domains?: DoAppDomain[]
+  envs?: { key: string; value: string; scope?: string; type?: string }[]
+  [key: string]: unknown
+}
+
+export interface DoAppDeployment {
+  id: string
+  phase?: string
+  phase_last_updated_at?: string
+  created_at?: string
+  updated_at?: string
+  cause?: string
+  progress?: {
+    success_steps?: number
+    total_steps?: number
+    error_steps?: number
+  }
+  [key: string]: unknown
+}
+
+export interface DoApp {
+  id: string
+  spec: DoAppSpec
+  default_ingress?: string
+  live_url?: string
+  live_url_base?: string
+  live_domain?: string
+  region?: { slug?: string; label?: string; flag?: string }
+  created_at?: string
+  updated_at?: string
+  active_deployment?: DoAppDeployment
+  in_progress_deployment?: DoAppDeployment
+  last_deployment_created_at?: string
+  [key: string]: unknown
 }

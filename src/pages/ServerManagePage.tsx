@@ -10,8 +10,9 @@ import type {
   SiteSecretRecord,
 } from '@shared/types'
 import { domainToSlug, domainToThemeCode } from '@shared/types'
+import { BootstrapWizard } from './BootstrapWizard'
 
-type Tab = 'sites' | 'create' | 'creds' | 'export' | 'advanced'
+type Tab = 'bootstrap' | 'sites' | 'create' | 'creds' | 'export' | 'advanced'
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -184,8 +185,10 @@ export function ServerManagePage() {
       setCreds(saved)
       setHasCreds(!!saved.sshPassword)
       await callApi(window.doApi.server.test(dropletId))
-      setMessage('Kimlik kaydedildi, SSH bağlantısı OK. Siteler taranıyor…')
-      setTab('sites')
+      setMessage(
+        'Kimlik kaydedildi, SSH OK. Temel kurulum ile sunucuyu hazırlayabilirsiniz.',
+      )
+      setTab('bootstrap')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kayıt/test başarısız')
     } finally {
@@ -198,6 +201,7 @@ export function ServerManagePage() {
   if (loading) return <Spinner label="Sunucu bilgileri yükleniyor…" />
 
   const tabs: { id: Tab; label: string }[] = [
+    { id: 'bootstrap', label: 'Temel kurulum' },
     { id: 'sites', label: 'Siteler' },
     { id: 'create', label: 'October kur' },
     { id: 'creds', label: 'Kimlik' },
@@ -249,8 +253,9 @@ export function ServerManagePage() {
       {tab === 'creds' && (
         <form onSubmit={saveCreds} className="card max-w-xl space-y-3">
           <p className="text-sm text-white/55">
-            Bir kez SSH root + MySQL root girin. Sonra tüm adresler / kurulumlar
-            otomatik listelenir.
+            Bir kez SSH root + MySQL root girin. Yeni droplet’te önce{' '}
+            <strong className="text-white/80">Temel kurulum</strong> ile yığın +
+            sample hazırlayın.
           </p>
           <div>
             <label className="label">Etiket</label>
@@ -320,6 +325,21 @@ export function ServerManagePage() {
             {busy ? 'Kaydediliyor…' : 'Kaydet ve bağlan'}
           </button>
         </form>
+      )}
+
+      {tab === 'bootstrap' && (
+        <BootstrapWizard
+          dropletId={dropletId}
+          creds={creds}
+          onError={setError}
+          onMessage={setMessage}
+          onCredsUpdated={(c) => {
+            setCreds(c)
+            setHasCreds(!!c.sshPassword)
+          }}
+          busy={busy}
+          setBusy={setBusy}
+        />
       )}
 
       {tab === 'sites' && (

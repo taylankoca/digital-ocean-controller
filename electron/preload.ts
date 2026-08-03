@@ -6,6 +6,7 @@ import type {
   CreateDropletPayload,
   CreateSitePayload,
   CreateSshKeyPayload,
+  CreateAppPlatformPayload,
   DropletPreset,
   MysqlCreateUserPayload,
   OctoberInstallPayload,
@@ -51,6 +52,17 @@ const api = {
     destroy: (id: number) => ipcRenderer.invoke('droplets:destroy', id),
     action: (id: number, type: string, extra?: Record<string, unknown>) =>
       ipcRenderer.invoke('droplets:action', id, type, extra || {}),
+  },
+  apps: {
+    list: () => ipcRenderer.invoke('apps:list'),
+    get: (id: string) => ipcRenderer.invoke('apps:get', id),
+    create: (payload: CreateAppPlatformPayload) =>
+      ipcRenderer.invoke('apps:create', payload),
+    update: (id: string, spec: Record<string, unknown>) =>
+      ipcRenderer.invoke('apps:update', id, spec),
+    delete: (id: string) => ipcRenderer.invoke('apps:delete', id),
+    deployments: (id: string) => ipcRenderer.invoke('apps:deployments', id),
+    redeploy: (id: string) => ipcRenderer.invoke('apps:redeploy', id),
   },
   snapshots: {
     list: () => ipcRenderer.invoke('snapshots:list'),
@@ -188,6 +200,20 @@ const api = {
       ipcRenderer.invoke('server:october:health', dropletId, domain),
     octoberSecrets: (dropletId: number, domain: string) =>
       ipcRenderer.invoke('server:october:secrets', dropletId, domain),
+    bootstrapStatus: (dropletId: number) =>
+      ipcRenderer.invoke('server:bootstrap:status', dropletId),
+    bootstrapDetect: (dropletId: number) =>
+      ipcRenderer.invoke('server:bootstrap:detect', dropletId),
+    bootstrapInstallStack: (dropletId: number) =>
+      ipcRenderer.invoke('server:bootstrap:installStack', dropletId),
+    bootstrapEnsureKey: (dropletId: number) =>
+      ipcRenderer.invoke('server:bootstrap:ensureKey', dropletId),
+    bootstrapTestGithub: (dropletId: number) =>
+      ipcRenderer.invoke('server:bootstrap:testGithub', dropletId),
+    bootstrapCloneSample: (dropletId: number) =>
+      ipcRenderer.invoke('server:bootstrap:cloneSample', dropletId),
+    bootstrapMysqlRoot: (dropletId: number, password?: string) =>
+      ipcRenderer.invoke('server:bootstrap:mysqlRoot', dropletId, password),
   },
 }
 

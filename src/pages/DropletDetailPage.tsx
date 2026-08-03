@@ -111,7 +111,7 @@ export function DropletDetailPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Link to={`/droplets/${droplet.id}/server`} className="btn-primary">
-              Sunucu yönetimi (SSH)
+              Sunucu yönetimi / Temel kurulum
             </Link>
             <Link to="/droplets" className="btn-ghost">
               Listeye dön
