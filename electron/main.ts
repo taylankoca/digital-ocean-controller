@@ -551,6 +551,9 @@ function registerIpc() {
   ipcMain.handle('server:bootstrap:installStack', async (_e, dropletId: number) =>
     wrap(async () => bootstrap.installStack(requireCreds(dropletId))),
   )
+  ipcMain.handle('server:bootstrap:installComposer', async (_e, dropletId: number) =>
+    wrap(async () => bootstrap.installComposer(requireCreds(dropletId))),
+  )
   ipcMain.handle('server:bootstrap:ensureKey', async (_e, dropletId: number) =>
     wrap(async () => bootstrap.ensureGithubKey(requireCreds(dropletId))),
   )

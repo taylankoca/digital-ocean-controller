@@ -331,6 +331,65 @@ async function restorePreserveDirs(
   await execCommand(client, `rm -rf ${shellQuote(stashRoot)}`)
 }
 
+async function ensureComposerVendor(
+  client: Client,
+  siteRoot: string,
+  log: string[],
+): Promise<void> {
+  const autoload = await execCommand(
+    client,
+    `test -f ${shellQuote(`${siteRoot}/vendor/autoload.php`)} && echo OK`,
+  )
+  if (autoload.stdout.includes('OK')) {
+    log.push('vendor/autoload.php mevcut')
+    return
+  }
+
+  const hasJson = await execCommand(
+    client,
+    `test -f ${shellQuote(`${siteRoot}/composer.json`)} && echo OK`,
+  )
+  if (!hasJson.stdout.includes('OK')) {
+    throw new SshError(
+      `${siteRoot}/composer.json yok — sample eksik veya bozuk`,
+    )
+  }
+
+  const hasComposer = await execCommand(
+    client,
+    'command -v composer >/dev/null && echo OK',
+  )
+  if (!hasComposer.stdout.includes('OK')) {
+    throw new SshError(
+      'composer yok — Temel kurulum → Composer kur adımını çalıştırın',
+    )
+  }
+
+  log.push('composer install (vendor eksik — sample genelde git’te vendor taşımaz)…')
+  const r = await execCommand(
+    client,
+    `cd ${shellQuote(siteRoot)} && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --prefer-dist --optimize-autoloader 2>&1`,
+    600000,
+  )
+  log.push((r.stdout || r.stderr).trim().slice(-2000))
+  if (r.code !== 0) {
+    throw new SshError(
+      `composer install başarısız:\n${(r.stderr || r.stdout).slice(-2500)}`,
+    )
+  }
+
+  const check = await execCommand(
+    client,
+    `test -f ${shellQuote(`${siteRoot}/vendor/autoload.php`)} && echo OK`,
+  )
+  if (!check.stdout.includes('OK')) {
+    throw new SshError(
+      'composer install bitti ama vendor/autoload.php hâlâ yok',
+    )
+  }
+  log.push('composer install OK')
+}
+
 async function ensureTheme(
   client: Client,
   siteRoot: string,
@@ -666,6 +725,10 @@ export async function installOctober(
 
       await scrubForeignRedirects(client, siteRoot, domain, log)
       await clearOctoberCaches(client, siteRoot, log)
+      await applySitePermissions(client, siteRoot, log)
+
+      // sample git'te vendor taşımaz → artisan/theme için şart
+      await ensureComposerVendor(client, siteRoot, log)
       await applySitePermissions(client, siteRoot, log)
 
       // 6) october:up (plugins/themes/storage kenardayken)

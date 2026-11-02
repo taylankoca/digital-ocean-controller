@@ -76,10 +76,19 @@ async function probeVersions(client: Client): Promise<StackVersions> {
 
   const composer = await execCommand(
     client,
-    `composer --version 2>&1 | head -n 1 || true`,
+    `COMPOSER_ALLOW_SUPERUSER=1 composer --version 2>&1 || true`,
   )
   const composerOut = (composer.stdout || composer.stderr).trim()
-  const composerPresent = /Composer version/i.test(composerOut)
+  const composerPresent =
+    /Composer version\s+\d/i.test(composerOut) ||
+    (composer.code === 0 &&
+      !/not found|No such file|command not found/i.test(composerOut))
+  const composerVersionMatch = composerOut.match(/Composer version\s+[^\s]+[^\n]*/i)
+  const composerVersion = composerVersionMatch
+    ? composerVersionMatch[0]
+    : composerPresent
+      ? composerOut.split('\n').find((l) => /composer/i.test(l)) || composerOut.slice(0, 120)
+      : 'yok'
 
   const sampleDir = await execCommand(
     client,
@@ -94,17 +103,27 @@ async function probeVersions(client: Client): Promise<StackVersions> {
 
   if (!apachePresent) notes.push('Apache yok — yığın kurulumu gerekli')
   if (!phpPresent) notes.push('PHP yok — yığın kurulumu gerekli')
+  else if (!/PHP 8\.2/i.test(phpOut) && !/PHP 8\.[3-9]/i.test(phpOut)) {
+    notes.push(
+      `PHP ≥8.2 bekleniyor (sample composer.json). Şu an: ${phpOut} — yığını yeniden kurun`,
+    )
+  }
   if (!mysqlPresent) notes.push('MySQL/MariaDB yok — yığın kurulumu gerekli')
   if (!gitPresent) notes.push('git yok — sample clone için gerekli')
+  if (!composerPresent) notes.push('Composer yok — Composer kur adımını çalıştırın')
   if (!samplePresent || !hasArtisan) {
     notes.push('October sample (/var/www/sample) hazır değil')
   }
 
+  const phpOkForSample =
+    phpPresent && (/PHP 8\.2/i.test(phpOut) || /PHP 8\.[3-9]/i.test(phpOut))
+
   const ready =
     apachePresent &&
-    phpPresent &&
+    phpOkForSample &&
     mysqlPresent &&
     gitPresent &&
+    composerPresent &&
     samplePresent &&
     hasArtisan
 
@@ -121,7 +140,7 @@ async function probeVersions(client: Client): Promise<StackVersions> {
     git: { present: gitPresent, version: gitPresent ? gitOut : 'yok' },
     composer: {
       present: composerPresent,
-      version: composerPresent ? composerOut : 'yok',
+      version: composerVersion,
     },
     sample: {
       present: samplePresent,
@@ -151,44 +170,66 @@ export async function detectStack(
   })
 }
 
-/** Apache + PHP + MariaDB + git + certbot + rewrite — Ubuntu odaklı */
+/** Apache + PHP 8.2 (ondrej) + MariaDB + git + certbot — sample composer ≥8.2 */
 export async function installStack(
   creds: ServerCredentials,
 ): Promise<BootstrapStepResult> {
   const log: string[] = []
   return withConnection(creds, async (client) => {
-    log.push('apt update…')
-    const upd = await execCommand(
+    log.push('apt update + software-properties-common…')
+    const prep = await execCommand(
       client,
-      'export DEBIAN_FRONTEND=noninteractive; apt-get update -y 2>&1',
+      [
+        'export DEBIAN_FRONTEND=noninteractive',
+        'apt-get update -y',
+        'apt-get install -y software-properties-common ca-certificates apt-transport-https curl unzip git',
+      ].join(' && ') + ' 2>&1',
       300000,
     )
-    log.push((upd.stdout || upd.stderr).trim().slice(-800) || 'apt update OK')
+    log.push((prep.stdout || prep.stderr).trim().slice(-600) || 'prep OK')
+    if (prep.code !== 0) {
+      throw new SshError(
+        `Ön paketler başarısız:\n${(prep.stderr || prep.stdout).slice(-2000)}`,
+      )
+    }
+
+    log.push('PPA ondrej/php ekleniyor…')
+    const ppa = await execCommand(
+      client,
+      'export DEBIAN_FRONTEND=noninteractive; add-apt-repository -y ppa:ondrej/php 2>&1; apt-get update -y 2>&1',
+      300000,
+    )
+    log.push((ppa.stdout || ppa.stderr).trim().slice(-800))
+    if (ppa.code !== 0) {
+      throw new SshError(
+        `ondrej/php PPA başarısız:\n${(ppa.stderr || ppa.stdout).slice(-2000)}`,
+      )
+    }
 
     const packages = [
       'apache2',
       'mariadb-server',
       'mariadb-client',
-      'php',
-      'libapache2-mod-php',
-      'php-mysql',
-      'php-xml',
-      'php-mbstring',
-      'php-curl',
-      'php-zip',
-      'php-gd',
-      'php-cli',
-      'php-bcmath',
-      'php-tokenizer',
-      'php-json',
-      'git',
-      'unzip',
-      'curl',
+      'php8.2',
+      'php8.2-cli',
+      'php8.2-fpm',
+      'php8.2-mysql',
+      'php8.2-curl',
+      'php8.2-xml',
+      'php8.2-mbstring',
+      'php8.2-zip',
+      'php8.2-gd',
+      'php8.2-bcmath',
+      'php8.2-tokenizer',
+      'libapache2-mod-php8.2',
       'certbot',
       'python3-certbot-apache',
     ].join(' ')
 
-    log.push('Paketler kuruluyor (Apache, PHP, MariaDB, git, certbot)…')
+    log.push('Apache + PHP 8.2 + MariaDB + certbot kuruluyor…')
+    log.push(
+      '(sample composer.json PHP ≥8.2 ister; eski livstag PHP 7.4 artık uyumlu değil)',
+    )
     const inst = await execCommand(
       client,
       `export DEBIAN_FRONTEND=noninteractive; apt-get install -y ${packages} 2>&1`,
@@ -201,29 +242,119 @@ export async function installStack(
       )
     }
 
-    await execCommand(
+    log.push('PHP CLI varsayılanı → 8.2; Apache php8.2 modülü…')
+    const phpSwitch = await execCommand(
       client,
-      'a2enmod rewrite ssl headers 2>&1; systemctl enable apache2 mariadb 2>&1; systemctl restart apache2 2>&1; systemctl restart mariadb 2>&1 || true',
-      120000,
+      [
+        'update-alternatives --set php /usr/bin/php8.2 2>&1 || true',
+        'update-alternatives --set phpize /usr/bin/phpize8.2 2>&1 || true',
+        'update-alternatives --set php-config /usr/bin/php-config8.2 2>&1 || true',
+        'for m in php8.4 php8.3 php8.1 php8.0 php7.4 php7.3 php7.2; do a2dismod "$m" 2>/dev/null || true; done',
+        'a2enmod php8.2 2>&1',
+        'a2enmod rewrite ssl headers 2>&1',
+        'systemctl enable apache2 mariadb php8.2-fpm 2>&1 || true',
+        'systemctl restart php8.2-fpm 2>&1 || true',
+        'systemctl restart apache2 2>&1',
+        'systemctl restart mariadb 2>&1 || true',
+        'systemctl restart nginx 2>/dev/null || true',
+        'php -v 2>&1 | head -n 1',
+      ].join('; '),
+      180000,
     )
-    log.push('Apache modülleri + servisler OK')
+    log.push((phpSwitch.stdout || phpSwitch.stderr).trim())
 
-    // Composer (opsiyonel)
-    const hasComposer = await execCommand(
-      client,
-      'command -v composer >/dev/null && echo OK',
-    )
-    if (!hasComposer.stdout.includes('OK')) {
-      log.push('Composer kuruluyor…')
-      await execCommand(
-        client,
-        `curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer 2>&1 || true`,
-        180000,
+    const phpVer = await execCommand(client, 'php -v 2>&1 | head -n 1')
+    const phpLine = (phpVer.stdout || phpVer.stderr).trim()
+    if (!/PHP 8\.2/i.test(phpLine) && !/PHP 8\.[3-9]/i.test(phpLine)) {
+      throw new SshError(
+        `PHP ≥8.2 aktif değil (sample için gerekli). Şu an: ${phpLine || 'bilinmiyor'}`,
       )
     }
+    log.push(`PHP CLI doğrulandı: ${phpLine}`)
+
+    await installComposerOnClient(client, log)
 
     const versions = await probeVersions(client)
-    log.push('Yığın kurulumu tamam')
+    log.push('Yığın kurulumu tamam (PHP 8.2)')
+    return { ok: true, log, versions }
+  })
+}
+
+async function installComposerOnClient(
+  client: Client,
+  log: string[],
+): Promise<void> {
+  const existing = await execCommand(
+    client,
+    'command -v composer >/dev/null && COMPOSER_ALLOW_SUPERUSER=1 composer --version -n 2>&1 || true',
+  )
+  const existingOut = (existing.stdout || existing.stderr).trim()
+  if (/Composer version\s+\d/i.test(existingOut)) {
+    const m = existingOut.match(/Composer version\s+[^\n]+/i)
+    log.push(`Composer zaten var: ${m ? m[0] : existingOut.split('\n')[0]}`)
+    return
+  }
+
+  const phpOk = await execCommand(client, 'command -v php >/dev/null && echo OK')
+  if (!phpOk.stdout.includes('OK')) {
+    throw new SshError('Composer için önce PHP kurulmalı (yığın kurulumu)')
+  }
+
+  log.push('Composer resmi installer ile kuruluyor…')
+  const script = [
+    'set -e',
+    'export COMPOSER_ALLOW_SUPERUSER=1',
+    'cd /tmp',
+    'curl -sS https://getcomposer.org/installer -o composer-setup.php',
+    'php composer-setup.php --install-dir=/usr/local/bin --filename=composer --quiet',
+    'rm -f composer-setup.php',
+    'chmod +x /usr/local/bin/composer',
+    // symlink PATH için
+    'ln -sf /usr/local/bin/composer /usr/bin/composer 2>/dev/null || true',
+    'COMPOSER_ALLOW_SUPERUSER=1 /usr/local/bin/composer --version -n 2>&1',
+  ].join('\n')
+
+  let r = await execCommand(client, script, 180000)
+  log.push((r.stdout || r.stderr).trim())
+
+  const installedOk = /Composer version\s+\d/i.test(r.stdout + r.stderr)
+  if (r.code !== 0 || !installedOk) {
+    log.push('Resmi installer başarısız — apt composer deneniyor…')
+    r = await execCommand(
+      client,
+      'export DEBIAN_FRONTEND=noninteractive; apt-get install -y composer 2>&1',
+      300000,
+    )
+    log.push((r.stdout || r.stderr).trim().slice(-800))
+  }
+
+  const verify = await execCommand(
+    client,
+    'COMPOSER_ALLOW_SUPERUSER=1 composer --version -n 2>&1 || COMPOSER_ALLOW_SUPERUSER=1 /usr/local/bin/composer --version -n 2>&1 || true',
+  )
+  const verOut = (verify.stdout || verify.stderr).trim()
+  const verMatch = verOut.match(/Composer version\s+[^\n]+/i)
+  if (!verMatch) {
+    // Binary var mı?
+    const bin = await execCommand(
+      client,
+      'test -x /usr/local/bin/composer && echo LOCAL; command -v composer; true',
+    )
+    throw new SshError(
+      `Composer kurulamadı veya doğrulanamadı.\n${verOut || '(sürüm çıktısı yok)'}\n${bin.stdout}`,
+    )
+  }
+  log.push(`Composer OK: ${verMatch[0]}`)
+}
+
+/** Composer’ı kur / doğrula (ayrı adım) */
+export async function installComposer(
+  creds: ServerCredentials,
+): Promise<BootstrapStepResult> {
+  const log: string[] = []
+  return withConnection(creds, async (client) => {
+    await installComposerOnClient(client, log)
+    const versions = await probeVersions(client)
     return { ok: true, log, versions }
   })
 }
@@ -345,6 +476,13 @@ export async function cloneSample(
   return withConnection(creds, async (client) => {
     await ensureGithubSshConfig(client, log)
 
+    // www-data sahipliği + root ile git → dubious ownership
+    await execCommand(
+      client,
+      `git config --global --add safe.directory ${shellQuote(SAMPLE_PATH)} 2>&1 || true`,
+    )
+    log.push(`git safe.directory: ${SAMPLE_PATH}`)
+
     const keyOk = await execCommand(
       client,
       `test -f ${shellQuote(KEY_PATH)} && echo OK`,
@@ -433,7 +571,40 @@ export async function cloneSample(
         `${SAMPLE_PATH} içinde artisan yok — repo içeriğini kontrol edin`,
       )
     }
-    log.push('artisan OK — October sample hazır')
+    log.push('artisan OK')
+
+    // sample repo genelde vendor içermez
+    const vendor = await execCommand(
+      client,
+      `test -f ${shellQuote(`${SAMPLE_PATH}/vendor/autoload.php`)} && echo OK`,
+    )
+    if (!vendor.stdout.includes('OK')) {
+      log.push('sample için composer install…')
+      const ci = await execCommand(
+        client,
+        `cd ${shellQuote(SAMPLE_PATH)} && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --prefer-dist --optimize-autoloader 2>&1`,
+        600000,
+      )
+      log.push((ci.stdout || ci.stderr).trim().slice(-1500))
+      if (ci.code !== 0) {
+        throw new SshError(
+          `sample composer install başarısız:\n${(ci.stderr || ci.stdout).slice(-2000)}`,
+        )
+      }
+    } else {
+      log.push('sample vendor zaten var')
+    }
+
+    await execCommand(
+      client,
+      [
+        `chown -R www-data:www-data ${shellQuote(SAMPLE_PATH)}`,
+        `chmod -R 755 ${shellQuote(SAMPLE_PATH)}`,
+        `mkdir -p ${shellQuote(`${SAMPLE_PATH}/storage`)} ${shellQuote(`${SAMPLE_PATH}/themes`)}`,
+        `chmod -R 777 ${shellQuote(`${SAMPLE_PATH}/storage`)} ${shellQuote(`${SAMPLE_PATH}/themes`)} 2>/dev/null || true`,
+      ].join(' && '),
+    )
+    log.push('İzinler yeniden uygulandı; October sample hazır')
 
     const versions = await probeVersions(client)
     return { ok: true, log, versions }

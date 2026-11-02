@@ -206,6 +206,8 @@ const api = {
       ipcRenderer.invoke('server:bootstrap:detect', dropletId),
     bootstrapInstallStack: (dropletId: number) =>
       ipcRenderer.invoke('server:bootstrap:installStack', dropletId),
+    bootstrapInstallComposer: (dropletId: number) =>
+      ipcRenderer.invoke('server:bootstrap:installComposer', dropletId),
     bootstrapEnsureKey: (dropletId: number) =>
       ipcRenderer.invoke('server:bootstrap:ensureKey', dropletId),
     bootstrapTestGithub: (dropletId: number) =>

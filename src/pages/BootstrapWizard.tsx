@@ -163,8 +163,9 @@ export function BootstrapWizard({
           <div>
             <h2 className="font-semibold">Temel kurulum</h2>
             <p className="mt-1 text-sm text-white/55">
-              Yeni droplet’i October için hazırlar: Apache/PHP/MySQL sürümleri,
-              GitHub SSH key,{' '}
+              Yeni droplet’i October için hazırlar: Apache,{' '}
+              <strong className="text-white/80">PHP 8.2</strong> (ondrej PPA;
+              sample composer ≥8.2 ister), MariaDB, Composer, GitHub SSH key,{' '}
               <code className="text-white/80">/var/www/sample</code> (
               git@github.com:taylankoca/sample.git ).
             </p>
@@ -262,7 +263,19 @@ export function BootstrapWizard({
               )
             }
           >
-            Apache + PHP + MariaDB + git kur
+            Apache + PHP 8.2 + MariaDB + git kur
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy}
+            onClick={() =>
+              void run('Composer kurulumu', () =>
+                window.doApi.server.bootstrapInstallComposer(dropletId),
+              )
+            }
+          >
+            Composer kur
           </button>
         </div>
       </div>
