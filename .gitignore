@@ -6,3 +6,6 @@ release
 .DS_Store
 .env
 .env.*
+
+# Separate app; lives beside this repo, never inside it
+server-controller/
